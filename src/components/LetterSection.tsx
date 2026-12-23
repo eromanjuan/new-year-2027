@@ -6,7 +6,7 @@ import { useExperience } from '../lib/store';
 import { GoldDivider } from './ui/GoldDivider';
 import { GoldTitle3D } from './ui/GoldTitle3D';
 import { SparkleField } from './ui/SparkleField';
-import { IconClose, IconSparkles } from './ui/Icons';
+import { IconArrowUpRight, IconClose, IconSparkle, IconSparkles } from './ui/Icons';
 
 const EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
@@ -62,7 +62,7 @@ export function LetterSection() {
     <motion.section
       id="letter"
       aria-labelledby="letter-title"
-      className="pointer-events-auto relative z-30 flex min-h-[100svh] w-full items-center justify-center px-3 pb-36 pt-24 sm:px-6 sm:pb-40 sm:pt-28"
+      className="letter-section pointer-events-auto relative z-30 flex min-h-[100svh] w-full items-center justify-center px-3 pb-36 pt-24 sm:px-6 sm:pb-40 sm:pt-28"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -83,7 +83,7 @@ export function LetterSection() {
         >
           <motion.article
             ref={cardRef}
-            className="glass gold-frame relative overflow-hidden rounded-[1.8rem] px-6 py-9 sm:rounded-[2.4rem] sm:px-12 sm:py-12 md:px-16 md:py-14"
+            className="letter-card glass gold-frame relative overflow-hidden rounded-[1.8rem] px-6 py-9 sm:rounded-[2.4rem] sm:px-12 sm:py-12 md:px-16 md:py-14"
             style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}
             onPointerMove={onMove}
             onPointerLeave={onLeave}
@@ -139,10 +139,28 @@ export function LetterSection() {
                     className="font-display text-[clamp(1.24rem,3.9vw,2.5rem)] font-black tracking-[0.06em]"
                   />
                   <GoldDivider className="mt-5 opacity-80" width="min(240px, 66%)" />
-                  <p className="mt-4 font-script text-[clamp(1.7rem,3.6vw,2.35rem)] leading-tight text-[#ffe2a4] drop-shadow-[0_0_18px_rgba(255,196,76,0.28)]">
+
+                  {/* signature — the message is from DevRom */}
+                  <p className="mt-4 font-serif text-[1.12rem] font-medium italic text-[#f7e7ce]/90 sm:text-[1.22rem]">
                     {LETTER.signoff}
                   </p>
-                  <button type="button" className="btn-glass btn-sm mt-8" onClick={close}>
+                  <p className="mt-0.5 font-script text-[clamp(2.3rem,5vw,3.15rem)] leading-[1.15] text-[#ffe2a4] drop-shadow-[0_0_18px_rgba(255,196,76,0.28)]">
+                    {LETTER.from}
+                  </p>
+                  <a
+                    href={LETTER.portfolio}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => audio.playClick()}
+                    aria-label={`${LETTER.from}'s portfolio — ${LETTER.portfolioLabel} (opens in a new tab)`}
+                    className="mt-4 inline-flex items-center gap-2 rounded-full border border-[#ffd66b]/35 bg-[#ffd24a]/[0.07] px-4 py-2 font-sans text-[0.64rem] font-semibold tracking-[0.14em] text-[#ffe3a0] transition-[background-color,border-color,box-shadow,color] duration-300 hover:border-[#ffd66b]/70 hover:bg-[#ffd24a]/15 hover:text-[#fff3d6] hover:shadow-[0_0_26px_rgba(255,196,76,0.28)]"
+                  >
+                    <IconSparkle className="h-3.5 w-3.5 text-[#ffd66b]" />
+                    {LETTER.portfolioLabel}
+                    <IconArrowUpRight className="h-3.5 w-3.5" />
+                  </a>
+
+                  <button type="button" className="btn-glass btn-sm mt-7" onClick={close}>
                     <IconClose className="h-4 w-4" />
                     Close Letter
                   </button>

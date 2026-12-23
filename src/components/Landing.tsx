@@ -1,10 +1,11 @@
 import { motion } from 'framer-motion';
 import { audio } from '../lib/audio';
-import { LANDING } from '../lib/constants';
+import { LANDING, SITE } from '../lib/constants';
 import { armCelebrationSound } from '../lib/sound';
 import { useExperience } from '../lib/store';
 import { GoldDivider } from './ui/GoldDivider';
 import { GoldTitle3D } from './ui/GoldTitle3D';
+import { IconArrowUpRight, IconSparkle } from './ui/Icons';
 import { BokehField, SparkleField } from './ui/SparkleField';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -23,7 +24,7 @@ export function Landing() {
 
   return (
     <section
-      className="landing-section pointer-events-none relative z-30 flex h-[100svh] min-h-[600px] w-full flex-col items-center justify-center overflow-hidden px-4 pb-14 pt-20 text-center"
+      className="landing-section pointer-events-none relative z-30 flex min-h-[100svh] w-full flex-col items-center justify-center overflow-hidden px-4 pb-14 pt-20 text-center"
       aria-labelledby="landing-title"
     >
       <SparkleField count={22} seed={7} />
@@ -100,6 +101,26 @@ export function Landing() {
         >
           Tap to begin the countdown
         </motion.p>
+
+        <motion.a
+          href={SITE.portfolio}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`A New Year gift from ${SITE.author} — visit ${SITE.portfolioLabel} (opens in a new tab)`}
+          className="landing-credit pointer-events-auto mt-5 inline-flex max-w-[94vw] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-transparent px-3 py-1.5 font-sans text-[0.54rem] font-semibold uppercase tracking-[0.26em] text-[#f7e7ce]/50 transition-colors duration-300 hover:text-[#ffe3a0]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 2.05, duration: 0.9 }}
+        >
+          <IconSparkle className="h-3 w-3 shrink-0 text-[#ffd98a]/75" />
+          <span>A New Year gift from</span>
+          <span className="normal-case tracking-[0.14em] text-[#ffe3a0]/90">{SITE.author}</span>
+          <span className="text-[#ffd98a]/45" aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1 normal-case tracking-[0.1em] text-[#ffd98a] underline decoration-[#ffd66b]/35 underline-offset-4">
+            {SITE.portfolioLabel}
+            <IconArrowUpRight className="h-3 w-3" />
+          </span>
+        </motion.a>
       </div>
     </section>
   );

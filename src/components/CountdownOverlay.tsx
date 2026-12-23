@@ -84,10 +84,7 @@ export function CountdownOverlay() {
       </motion.p>
       <GoldDivider className="relative mt-4 opacity-80" width="min(260px, 60vw)" />
 
-      <div
-        className="relative mt-7 flex items-center justify-center"
-        style={{ width: 'min(62vmin, 400px)', height: 'min(62vmin, 400px)' }}
-      >
+      <div className="countdown-stage relative mt-7 flex items-center justify-center">
         {/* expanding pulse rings */}
         {!reduced &&
           [0, 1, 2].map((i) => (
@@ -154,7 +151,7 @@ export function CountdownOverlay() {
       </span>
 
       <motion.p
-        className="relative -mt-5 max-w-md px-6 text-center font-serif text-xl italic text-[#f7e7ce]/85 sm:text-2xl"
+        className="countdown-tagline relative -mt-5 max-w-md px-6 text-center font-serif text-xl italic text-[#f7e7ce]/85 sm:text-2xl"
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3, duration: 0.7 }}
@@ -165,7 +162,7 @@ export function CountdownOverlay() {
       <motion.button
         type="button"
         onClick={complete}
-        className="btn-glass btn-sm relative mt-8"
+        className="countdown-skip btn-glass btn-sm relative mt-8"
         autoFocus
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}

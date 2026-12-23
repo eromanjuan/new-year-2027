@@ -19,6 +19,11 @@ export type BurstKind =
   | 'crossette'
   | 'saturn';
 
+/** What a click / tap in the night sky throws: 4 firecrackers + 2 rockets. */
+export type SkyPick = 'string' | 'fountain' | 'spinner' | 'candle' | 'baby' | 'missile';
+
+const SKY_PICKS: readonly SkyPick[] = ['string', 'fountain', 'spinner', 'candle', 'baby', 'missile'];
+
 export interface BurstSpec {
   kind: BurstKind;
   colors: readonly ColorKey[];
@@ -91,6 +96,15 @@ interface Rocket {
   lastX: number;
   lastY: number;
   spec: BurstSpec;
+  variant: 'normal' | 'baby' | 'missile' | 'mini';
+}
+
+/** A time-based continuous effect (fountain, spinner, firecracker string…). */
+interface ActiveFx {
+  t: number;
+  dur: number;
+  step: (t: number) => void;
+  done?: () => void;
 }
 
 interface Flash {
@@ -176,7 +190,10 @@ export class FireworksEngine {
   private parts: Particle[] = [];
   private pool: Particle[] = [];
   private flashes: Flash[] = [];
+  private fxs: ActiveFx[] = [];
   private maxParts: number;
+  private skyBag: SkyPick[] = [];
+  private lastSkyPick: SkyPick | null = null;
 
   private sprites: HTMLCanvasElement[] = [];
   private spriteIdx = {} as Record<ColorKey, number>;
@@ -306,23 +323,276 @@ export class FireworksEngine {
     audio.playSparkle(0.9);
   }
 
-  /** A rocket aimed wherever the visitor clicks in the night sky. */
-  skyClick(clientX: number, clientY: number) {
+  /**
+   * A random firecracker or rocket aimed wherever the visitor clicks in the
+   * night sky. A shuffled bag guarantees all six picks appear in rotation:
+   *   firecrackers · string, fountain, spinner, candle
+   *   rockets      · baby rocket, big missile
+   */
+  skyClick(clientX: number, clientY: number, forced?: SkyPick) {
     if (!this.running) return;
-    const xN = clamp(clientX / this.W, 0.06, 0.94);
-    const yN = clamp(clientY / this.H, 0.09, 0.68);
+    const kind = forced ?? this.nextSkyPick();
+    const xN = clamp(clientX / this.W, 0.07, 0.93);
+    const yN = clamp(clientY / this.H, 0.12, 0.88);
+    const x = xN * this.W;
+    const y = yN * this.H;
+    switch (kind) {
+      case 'string':
+        this.fxString(x, clamp(y, this.H * 0.14, this.H * 0.8));
+        break;
+      case 'fountain':
+        this.fxFountain(x, clamp(y, this.H * 0.18, this.H * 0.9));
+        break;
+      case 'spinner':
+        this.fxSpinner(x, clamp(y, this.H * 0.2, this.H * 0.9));
+        break;
+      case 'candle':
+        this.fxCandle(x, clamp(y, this.H * 0.32, this.H * 0.86));
+        break;
+      case 'baby':
+        this.fireRocket(xN, clamp(yN, 0.14, 0.6), 'baby');
+        break;
+      case 'missile':
+        this.fireRocket(xN, clamp(yN, 0.14, 0.58), 'missile');
+        break;
+    }
+  }
+
+  private nextSkyPick(): SkyPick {
+    if (!this.skyBag.length) {
+      const bag = [...SKY_PICKS];
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = (Math.random() * (i + 1)) | 0;
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+      // never repeat the previous pick across bag boundaries
+      if (bag[bag.length - 1] === this.lastSkyPick) {
+        [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+      }
+      this.skyBag = bag;
+    }
+    const next = this.skyBag.pop()!;
+    this.lastSkyPick = next;
+    return next;
+  }
+
+  /** 1 · Firecracker string — a rapid chain of red & gold bangs. */
+  private fxString(x: number, y: number) {
+    const bangs = 9 + ((Math.random() * 4) | 0);
+    const times: number[] = [];
+    const offs: [number, number][] = [];
+    let clock = 0.02;
+    for (let i = 0; i < bangs; i++) {
+      times.push(clock);
+      offs.push([rand(-0.045, 0.045), rand(-0.035, 0.035)]);
+      clock += rand(0.075, 0.115);
+    }
+    let next = 0;
+    const sparkCols: ColorKey[] = ['red', 'gold', 'white', 'coral'];
+    const flashCols: ColorKey[] = ['gold', 'white', 'red', 'champagne'];
+    this.addFlash(x, y, this.unit * 0.12, 'gold', 0.4);
+    audio.playCrackle((x / this.W) * 2 - 1, 0.7);
+    this.fxs.push({
+      t: 0,
+      dur: clock + 0.15,
+      step: (t) => {
+        while (next < bangs && t >= times[next]) {
+          const i = next++;
+          const bx = clamp(x + offs[i][0] * this.unit, this.W * 0.04, this.W * 0.96);
+          const by = clamp(y + offs[i][1] * this.unit + (i - bangs / 2) * this.H * 0.006, this.H * 0.08, this.H * 0.92);
+          for (let k = 0; k < 14; k++) {
+            const ang = Math.random() * TAU;
+            const sp = this.unit * rand(0.045, 0.16);
+            this.emit(bx, by, Math.cos(ang) * sp, Math.sin(ang) * sp, this.spriteIdx[pick(sparkCols)], rand(0.28, 0.62), rand(1.2, 2.3), {
+              drag: 2.6,
+              gravity: 78,
+              twinkle: 0.85,
+              twSpeed: rand(24, 48),
+              peak: 1,
+            });
+          }
+          // scraps of red & gold paper drifting down
+          for (let k = 0; k < 4; k++) {
+            const ang = rand(0, TAU);
+            const sp = this.unit * rand(0.03, 0.09);
+            this.emit(bx, by, Math.cos(ang) * sp, Math.sin(ang) * sp - 26, this.spriteIdx[pick(['red', 'gold'] as const)], rand(0.6, 1.05), rand(0.9, 1.5), {
+              drag: 2.2,
+              gravity: 135,
+              twinkle: 0.25,
+              twSpeed: 16,
+              peak: 0.9,
+            });
+          }
+          this.addFlash(bx, by, this.unit * (i === 0 ? 0.13 : 0.08), pick(flashCols), i === 0 ? 0.62 : 0.5);
+          this.screenPulse(bx, by, 'champagne', 0.03);
+          audio.playBang((bx / this.W) * 2 - 1, i === 0 ? 1 : rand(0.7, 0.95));
+        }
+      },
+    });
+  }
+
+  /** 2 · Sparkler fountain — a cone of golden sparks fizzing upward. */
+  private fxFountain(x: number, y: number) {
+    const dur = rand(1.15, 1.45);
+    const cols: ColorKey[] = Math.random() < 0.35 ? ['silver', 'ice', 'white', 'champagne'] : ['gold', 'champagne', 'amber', 'white'];
+    let next = 0;
+    let nextCrackle = 0.06;
+    let nextFlash = 0;
+    const pan = (x / this.W) * 2 - 1;
+    audio.playFountain(pan, dur);
+    this.fxs.push({
+      t: 0,
+      dur,
+      step: (t) => {
+        const fade = t < dur - 0.3 ? 1 : Math.max(0, (dur - t) / 0.3);
+        while (t >= next) {
+          next += 0.018;
+          for (let k = 0; k < 2; k++) {
+            const ang = -Math.PI / 2 + rand(-0.42, 0.42);
+            const sp = this.unit * rand(0.3, 0.72) * (0.55 + 0.45 * fade);
+            this.emit(x + rand(-3, 3), y + rand(-2, 2), Math.cos(ang) * sp, Math.sin(ang) * sp, this.spriteIdx[pick(cols)], rand(0.55, 1.05), rand(1.1, 2.0), {
+              drag: 1.15,
+              gravity: 250,
+              twinkle: rand(0.45, 0.9),
+              twSpeed: rand(18, 40),
+              peak: 1,
+            });
+          }
+        }
+        if (t >= nextFlash) {
+          nextFlash += 0.16;
+          this.addFlash(x, y, this.unit * 0.15, pick(cols), 0.34 * fade);
+        }
+        if (t >= nextCrackle) {
+          nextCrackle += rand(0.07, 0.15);
+          audio.playCrackle(pan, 0.55);
+        }
+      },
+    });
+  }
+
+  /** 3 · Ground spinner — a whirling pinwheel of sparks. */
+  private fxSpinner(x: number, y: number) {
+    const dur = rand(1.15, 1.5);
+    const spin = rand(15, 20) * (Math.random() < 0.5 ? -1 : 1);
+    const cols: ColorKey[] = Math.random() < 0.5 ? ['gold', 'champagne', 'white', 'amber'] : ['cyan', 'aqua', 'white', 'ice'];
+    const pan = (x / this.W) * 2 - 1;
+    let next = 0;
+    let nextFlash = 0;
+    audio.playWhir(pan, dur);
+    this.fxs.push({
+      t: 0,
+      dur,
+      step: (t) => {
+        const fade = t < dur - 0.25 ? 1 : Math.max(0, (dur - t) / 0.25);
+        while (t >= next) {
+          next += 0.012;
+          const a = t * spin;
+          const dir = spin > 0 ? 1 : -1;
+          const sp = this.unit * rand(0.24, 0.5) * (0.5 + 0.5 * fade);
+          const ox = Math.cos(a);
+          const oy = Math.sin(a);
+          const tx = -oy * dir;
+          const ty = ox * dir;
+          this.emit(
+            x + ox * this.unit * 0.025,
+            y + oy * this.unit * 0.018,
+            tx * sp + ox * sp * 0.45 + rand(-18, 18),
+            ty * sp + oy * sp * 0.3 - this.unit * 0.03 + rand(-14, 14),
+            this.spriteIdx[pick(cols)],
+            rand(0.35, 0.72),
+            rand(1.1, 2.0),
+            { drag: 2.0, gravity: 130, twinkle: rand(0.5, 0.9), twSpeed: rand(20, 46), peak: 1 },
+          );
+        }
+        if (t >= nextFlash) {
+          nextFlash += 0.13;
+          this.addFlash(x, y, this.unit * rand(0.09, 0.15), pick(cols), 0.3 * fade);
+        }
+      },
+      done: () => {
+        for (let k = 0; k < 24; k++) {
+          const ang = Math.random() * TAU;
+          const sp = this.unit * rand(0.12, 0.3);
+          this.emit(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, this.spriteIdx[pick(cols)], rand(0.4, 0.8), rand(1.3, 2.2), {
+            drag: 2.2,
+            gravity: 95,
+            twinkle: 0.7,
+            twSpeed: 30,
+            peak: 1,
+          });
+        }
+        this.addFlash(x, y, this.unit * 0.2, pick(cols), 0.5);
+        audio.playCrackle(pan, 1);
+      },
+    });
+  }
+
+  /** 4 · Roman candle — a stick of mini comets popping upward one by one. */
+  private fxCandle(x: number, y: number) {
+    const shots = 5 + ((Math.random() * 2) | 0);
+    const pal = pick(AMBIENT_COMBOS);
+    const times: number[] = [];
+    let clock = 0;
+    for (let i = 0; i < shots; i++) {
+      times.push(clock);
+      clock += rand(0.19, 0.25);
+    }
+    let next = 0;
+    this.addFlash(x, y, this.unit * 0.12, 'gold', 0.45);
+    audio.playFountain((x / this.W) * 2 - 1, clock + 0.05);
+    this.fxs.push({
+      t: 0,
+      dur: clock + 0.05,
+      step: (t) => {
+        while (next < shots && t >= times[next]) {
+          const i = next++;
+          const alt = i % 2 === 0;
+          const spec: BurstSpec = {
+            kind: pick<BurstKind>(['peony', 'ring', 'chrysanthemum']),
+            colors: alt ? pal.colors : [pal.colors[pal.colors.length - 1]],
+            core: alt ? pal.core : ['white', 'champagne'],
+            radius: rand(0.085, 0.12),
+            count: 70,
+            tilt: rand(-0.9, 0.9),
+            power: 0.55,
+          };
+          this.launchComet(x + rand(-8, 8), y, spec);
+        }
+      },
+    });
+  }
+
+  /** Rockets fired from the ground at a sky position: baby rocket or big missile. */
+  private fireRocket(targetXN: number, targetYN: number, variant: 'baby' | 'missile') {
     const combo = pick(AMBIENT_COMBOS);
-    const kind = pick<BurstKind>(['peony', 'chrysanthemum', 'peony', 'ring', 'saturn', 'heart', 'crossette', 'willow']);
+    if (variant === 'baby') {
+      const shape = pick<BurstKind>(['peony', 'ring', 'chrysanthemum', 'crackle', 'crossette']);
+      const spec: BurstSpec = {
+        kind: shape,
+        colors: combo.colors,
+        core: combo.core,
+        radius: shape === 'crossette' ? rand(0.11, 0.14) : rand(0.12, 0.16),
+        count: shape === 'crossette' ? 16 : shape === 'crackle' ? 130 : 135,
+        tilt: rand(-0.9, 0.9),
+        power: 0.8,
+      };
+      this.launch(targetXN, targetYN, spec, clamp(targetXN + rand(-0.14, 0.14), 0.04, 0.96), 'baby');
+      return;
+    }
+    const shape = pick<BurstKind>(['saturn', 'chrysanthemum', 'peony', 'willow', 'heart']);
+    const bigPalettes: readonly (readonly ColorKey[])[] = [PAL.gold, PAL.fire, PAL.aqua, PAL.rose, PAL.violet, PAL.rainbow, PAL.ocean];
     const spec: BurstSpec = {
-      kind,
-      colors: combo.colors,
-      core: combo.core,
-      radius: kind === 'saturn' || kind === 'heart' ? 0.2 : rand(0.16, 0.22),
-      count: kind === 'crossette' ? 22 : 170,
-      tilt: rand(-0.9, 0.9),
-      power: 0.95,
+      kind: shape,
+      colors: pick(bigPalettes),
+      core: shape === 'heart' ? ['champagne', 'white'] : ['white', 'champagne'],
+      radius: shape === 'heart' ? 0.22 : rand(0.24, 0.3),
+      count: shape === 'willow' ? 210 : 290,
+      tilt: rand(-0.85, 0.85),
+      power: 1.3,
     };
-    this.launch(xN, yN, spec, clamp(xN + rand(-0.16, 0.16), 0.04, 0.96));
+    // big missiles fire from nearer the centre so they arc dramatically across the sky
+    this.launch(targetXN, targetYN, spec, clamp(0.5 + rand(-0.3, 0.3), 0.08, 0.92), 'missile');
   }
 
   /** Instant mini-firework at a screen position (clicked 3D objects). */
@@ -346,6 +616,7 @@ export class FireworksEngine {
     while (this.parts.length) this.pool.push(this.parts.pop()!);
     this.rockets.length = 0;
     this.flashes.length = 0;
+    this.fxs.length = 0;
     this.screenFlash = 0;
     this.lastAliveAt = -10;
     if (this.flashEl) this.flashEl.style.opacity = '0';
@@ -394,6 +665,17 @@ export class FireworksEngine {
       this.nextAmbient = this.time + base * (this.lowPower ? 1.2 : 1);
     }
 
+    // continuous visitor-launched effects (firecracker strings, fountains, spinners…)
+    for (let i = this.fxs.length - 1; i >= 0; i--) {
+      const fx = this.fxs[i];
+      fx.t += dt;
+      fx.step(Math.min(fx.t, fx.dur));
+      if (fx.t >= fx.dur) {
+        fx.done?.();
+        this.fxs.splice(i, 1);
+      }
+    }
+
     this.updateRockets(dt);
     this.updateParticles(dt);
 
@@ -438,18 +720,45 @@ export class FireworksEngine {
       const y = r.y0 + r.vy * t + 0.5 * r.g * t * t;
 
       r.acc += dt;
+      const v = r.variant;
+      const interval = v === 'missile' ? 0.008 : v === 'baby' ? 0.013 : 0.011;
+      const maxSteps = v === 'missile' ? 5 : 3;
       let guard = 0;
-      while (r.acc >= 0.011 && guard++ < 3) {
-        r.acc -= 0.011;
-        const dx = (x - r.lastX) * 0.18 + rand(-24, 24);
-        const dy = (y - r.lastY) * 0.18 + rand(8, 55);
-        this.emit(x + rand(-1.5, 1.5), y + rand(-1.5, 1.5), dx, dy, pick(this.trailSprites), rand(0.3, 0.68), rand(1.0, 1.8), {
-          drag: 1.8,
-          gravity: 42,
-          twinkle: 0.55,
-          twSpeed: 24,
-          peak: 0.9,
-        });
+      while (r.acc >= interval && guard++ < maxSteps) {
+        r.acc -= interval;
+        const spread = v === 'missile' ? 36 : v === 'baby' ? 16 : 24;
+        const fall = v === 'missile' ? 78 : v === 'baby' ? 34 : 55;
+        const dx = (x - r.lastX) * 0.18 + rand(-spread, spread);
+        const dy = (y - r.lastY) * 0.18 + rand(fall * 0.35, fall);
+        this.emit(
+          x + rand(-1.5, 1.5),
+          y + rand(-1.5, 1.5),
+          dx,
+          dy,
+          pick(this.trailSprites),
+          v === 'missile' ? rand(0.45, 0.9) : v === 'baby' ? rand(0.22, 0.5) : rand(0.3, 0.68),
+          v === 'missile' ? rand(1.4, 2.4) : v === 'baby' ? rand(0.8, 1.4) : rand(1.0, 1.8),
+          {
+            drag: v === 'baby' ? 1.5 : 1.8,
+            gravity: v === 'missile' ? 34 : 42,
+            twinkle: v === 'missile' ? 0.35 : 0.55,
+            twSpeed: 24,
+            peak: v === 'missile' ? 1 : 0.9,
+          },
+        );
+        // thick silver spark-smoke plume behind the big missile
+        if (v === 'missile') {
+          this.emit(
+            x + rand(-5, 5),
+            y + rand(-2, 7),
+            rand(-28, 28) + (x - r.lastX) * 0.12,
+            rand(16, 58),
+            this.spriteIdx[pick(['silver', 'ice', 'white'] as const)],
+            rand(0.75, 1.35),
+            rand(1.5, 2.7),
+            { drag: 2.4, gravity: 16, twinkle: 0.2, twSpeed: 14, peak: 0.42 },
+          );
+        }
       }
       r.lastX = x;
       r.lastY = y;
@@ -639,10 +948,14 @@ export class FireworksEngine {
     const gold = sprites[this.spriteIdx.gold];
     for (let i = 0; i < this.rockets.length; i++) {
       const r = this.rockets[i];
+      const big = r.variant === 'missile';
+      const small = r.variant === 'baby' || r.variant === 'mini';
+      const gs = big ? 66 : small ? 34 : 48;
+      const ws = big ? 30 : small ? 15 : 22;
       ctx.globalAlpha = 0.9;
-      ctx.drawImage(gold, r.x - 24, r.y - 24, 48, 48);
+      ctx.drawImage(gold, r.x - gs * 0.5, r.y - gs * 0.5, gs, gs);
       ctx.globalAlpha = 1;
-      ctx.drawImage(white, r.x - 11, r.y - 11, 22, 22);
+      ctx.drawImage(white, r.x - ws * 0.5, r.y - ws * 0.5, ws, ws);
     }
 
     // Burst flash blooms
@@ -660,17 +973,34 @@ export class FireworksEngine {
 
   // ───────────────────────────── rockets & bursts ─────────────────────────────
 
-  private launch(targetXN: number, targetYN: number, spec: BurstSpec, fromXN?: number) {
+  private launch(targetXN: number, targetYN: number, spec: BurstSpec, fromXN?: number, variant: Rocket['variant'] = 'normal') {
     const tx = clamp(targetXN, 0.04, 0.96) * this.W;
     const ty = clamp(targetYN, 0.07, 0.64) * this.H;
     const x0 = clamp(fromXN ?? targetXN + rand(-0.18, 0.18), 0.03, 0.97) * this.W;
     const y0 = this.H + 14;
-    const g = 190 * this.gs;
-    const T = rand(0.8, 0.93) + Math.max(0, 0.52 - targetYN) * 0.22;
+    const g = (variant === 'missile' ? 172 : 190) * this.gs;
+    const T =
+      variant === 'baby'
+        ? rand(0.58, 0.74)
+        : variant === 'missile'
+          ? rand(0.95, 1.15)
+          : rand(0.8, 0.93) + Math.max(0, 0.52 - targetYN) * 0.22;
     const vx = (tx - x0) / T;
     const vy = (ty - y0 - 0.5 * g * T * T) / T;
-    this.rockets.push({ x: x0, y: y0, x0, y0, vx, vy, g, t: 0, T, acc: 0, lastX: x0, lastY: y0, spec });
-    audio.playLaunch((x0 / this.W) * 2 - 1);
+    this.rockets.push({ x: x0, y: y0, x0, y0, vx, vy, g, t: 0, T, acc: 0, lastX: x0, lastY: y0, spec, variant });
+    audio.playLaunch((x0 / this.W) * 2 - 1, variant);
+  }
+
+  /** Tiny upward comet fired from a Roman candle at (x, y). */
+  private launchComet(x: number, y: number, spec: BurstSpec) {
+    const angle = rand(-0.3, 0.3);
+    const speed = this.unit * rand(0.58, 0.82);
+    const T = rand(0.42, 0.55);
+    const g = 160 * this.gs;
+    const vx = Math.sin(angle) * speed;
+    const vy = -Math.cos(angle) * speed;
+    this.rockets.push({ x, y, x0: x, y0: y, vx, vy, g, t: 0, T, acc: 0, lastX: x, lastY: y, spec, variant: 'mini' });
+    audio.playLaunch((x / this.W) * 2 - 1, 'mini');
   }
 
   private spawnBurst(x: number, y: number, spec: BurstSpec, flashScale = 1) {

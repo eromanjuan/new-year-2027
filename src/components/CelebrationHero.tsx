@@ -138,13 +138,19 @@ export function CelebrationHero() {
 
           {stage >= 3 && (
             <motion.p
-              className="hero-hint mt-5 flex items-center gap-2 font-sans text-[0.58rem] font-semibold uppercase tracking-[0.3em] text-[#f7e7ce]/50"
+              className="hero-hint mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 font-sans text-[0.58rem] font-semibold uppercase tracking-[0.3em] text-[#f7e7ce]/55"
               initial={{ opacity: 0 }}
               animate={{ opacity: letterOpen ? 0.6 : 1 }}
               transition={{ delay: 0.4, duration: 0.8 }}
             >
-              <IconSparkles className="h-3.5 w-3.5 text-[#ffd98a]/80" />
-              Tap the sky to launch a firework
+              <IconSparkles className="h-3.5 w-3.5 shrink-0 text-[#ffd98a]/80" />
+              <span className="hero-hint__part">Tap the sky for a firecracker</span>
+              <span className="hero-hint__part">
+                <span className="hero-hint__sep" aria-hidden="true">
+                  ·
+                </span>{' '}
+                Hold for a horn
+              </span>
             </motion.p>
           )}
         </motion.div>

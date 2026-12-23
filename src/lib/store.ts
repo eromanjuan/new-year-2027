@@ -14,6 +14,8 @@ interface ExperienceState {
   phase: Phase;
   revealStage: RevealStage;
   letterOpen: boolean;
+  /** true while the MATCH OR MISS mini-game overlay is open */
+  gameOpen: boolean;
   soundOn: boolean;
   /** true once the visitor has explicitly chosen a sound state */
   soundChosen: boolean;
@@ -32,6 +34,7 @@ interface ExperienceState {
   setRevealStage: (stage: RevealStage) => void;
   setLetterOpen: (open: boolean) => void;
   toggleLetter: () => void;
+  setGameOpen: (open: boolean) => void;
   setSound: (on: boolean, chosen?: boolean) => void;
   setFullscreen: (on: boolean) => void;
   setReducedMotion: (v: boolean) => void;
@@ -44,6 +47,7 @@ export const useExperience = create<ExperienceState>()((set, get) => ({
   phase: 'landing',
   revealStage: 0,
   letterOpen: false,
+  gameOpen: false,
   soundOn: false,
   soundChosen: false,
   fullscreen: false,
@@ -72,6 +76,7 @@ export const useExperience = create<ExperienceState>()((set, get) => ({
       countdownRun: s.countdownRun + 1,
       revealStage: 0,
       letterOpen: false,
+      gameOpen: false,
       calmSky: false,
       toast: null,
     }));
@@ -90,6 +95,11 @@ export const useExperience = create<ExperienceState>()((set, get) => ({
   toggleLetter: () => {
     if (get().phase !== 'celebration') return;
     set((s) => ({ letterOpen: !s.letterOpen, calmSky: !s.letterOpen }));
+  },
+
+  setGameOpen: (open) => {
+    if (open && get().phase === 'countdown') return;
+    set({ gameOpen: open });
   },
 
   setSound: (on, chosen = true) => set({ soundOn: on, soundChosen: chosen }),

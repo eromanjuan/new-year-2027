@@ -97,6 +97,23 @@ export const IconArrowDown = (p: P) => (
   </svg>
 );
 
+export const IconArrowUpRight = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M7 17 17 7" />
+    <path d="M8.5 7H17v8.5" />
+  </svg>
+);
+
+export const IconHorn = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 10.4v3.2a1 1 0 0 0 1 1h2.6l7.4 4V5.4l-7.4 4H4a1 1 0 0 0-1 1Z" />
+    <path d="M14 8.2h4.2a1.6 1.6 0 0 1 1.6 1.6v4.4a1.6 1.6 0 0 1-1.6 1.6H14" />
+    <path d="M7.6 14.6v3.2" />
+    <path d="M11 16v3.4" />
+    <path d="M21.5 9.5c.9.8 1.4 1.6 1.4 2.5s-.5 1.7-1.4 2.5" />
+  </svg>
+);
+
 export const IconSparkles = (p: P) => (
   <svg {...base(p)}>
     <path d="M11 3.5c.5 3.6 1.6 5.3 5.6 6-4 0.7-5.1 2.4-5.6 6-.5-3.6-1.6-5.3-5.6-6 4-.7 5.1-2.4 5.6-6Z" />

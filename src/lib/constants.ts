@@ -4,7 +4,11 @@ export const SITE = {
   title: 'New Year 2027 — An Immersive Fireworks Celebration',
   shareTitle: 'Goodbye 2026, Hello 2027 ✨',
   shareText:
-    'Step into 2027 with a cinematic fireworks show, golden 3D typography and a heartfelt New Year greeting. 🎆',
+    'Step into 2027 with a cinematic fireworks show, golden 3D typography and a heartfelt New Year greeting from DevRom. 🎆',
+  /** Author of the celebration and of the greeting letter. */
+  author: 'DevRom',
+  portfolio: 'https://devrom.web.app',
+  portfolioLabel: 'devrom.web.app',
 };
 
 export const LANDING = {
@@ -26,5 +30,9 @@ export const LETTER = {
     'Wishing you and your loved ones a prosperous, joyful, and blessed New Year!',
   ],
   closing: 'HAPPY NEW YEAR 2027!',
-  signoff: 'With love, hope & celebration',
+  signoff: 'With love, hope & celebration,',
+  /** Signed by the author, with a link to his portfolio. */
+  from: SITE.author,
+  portfolio: SITE.portfolio,
+  portfolioLabel: SITE.portfolioLabel,
 };

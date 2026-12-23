@@ -32,6 +32,20 @@ const CHORDS: Chord[] = [
 
 const SPARKLE_NOTES = [1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0, 2349.32, 2637.02, 3135.96];
 
+/** Live nodes of the sustained celebration horn while it is being held. */
+interface HornVoice {
+  out: GainNode;
+  filter: BiquadFilterNode;
+  formant: BiquadFilterNode;
+  oscs: OscillatorNode[];
+  lfo: OscillatorNode;
+  lfoGain: GainNode;
+  send: GainNode | null;
+  pan: StereoPannerNode | GainNode;
+}
+
+export type LaunchVariant = 'normal' | 'baby' | 'missile' | 'mini';
+
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -49,9 +63,16 @@ class AudioEngine {
   private suspendTimer: number | null = null;
   private lastBurstAt = 0;
   private lastSparkleAt = 0;
+  private lastBangAt = 0;
+  private horn: HornVoice | null = null;
 
   get isEnabled() {
     return this.enabled;
+  }
+
+  /** True while the long-press horn / trumpet is sounding. */
+  get isHornPlaying() {
+    return this.horn !== null;
   }
 
   /** Must be called from a user gesture the first time. */
@@ -80,6 +101,7 @@ class AudioEngine {
       this.startScheduler();
     } else {
       this.enabled = false;
+      this.stopHorn(0.08);
       this.stopScheduler();
       if (this.ctx) {
         const now = this.ctx.currentTime;
@@ -170,12 +192,13 @@ class AudioEngine {
     return buf;
   }
 
-  private sendToReverb(node: AudioNode, amount: number) {
-    if (!this.ctx) return;
+  private sendToReverb(node: AudioNode, amount: number): GainNode | null {
+    if (!this.ctx) return null;
     const send = this.ctx.createGain();
     send.gain.value = amount;
     node.connect(send);
     send.connect(this.convolver);
+    return send;
   }
 
   private panner(pan: number): StereoPannerNode | GainNode {
@@ -511,34 +534,348 @@ class AudioEngine {
     });
   }
 
-  /** Rocket ascent whistle. `pan` is -1 … 1. */
-  playLaunch(pan: number) {
+  /**
+   * Rocket ascent whistle. `pan` is -1 … 1.
+   *  · baby    — quick, high-pitched whistle
+   *  · missile — long, low, rumbling roar with a heavier whistle
+   *  · mini    — short fizz for Roman-candle comets
+   */
+  playLaunch(pan: number, variant: LaunchVariant = 'normal') {
     if (!this.ready()) return;
     const t = this.ctx!.currentTime + 0.01;
     const p = Math.max(-0.8, Math.min(0.8, pan));
-    const dur = 0.62 + Math.random() * 0.18;
+    const cfg =
+      variant === 'missile'
+        ? { dur: 0.95 + Math.random() * 0.18, gain: 0.085, f0: 470, f1: 3100, whistle: 0.05, start: 190 }
+        : variant === 'baby'
+          ? { dur: 0.4 + Math.random() * 0.1, gain: 0.05, f0: 760, f1: 2500, whistle: 0.022, start: 330 }
+          : variant === 'mini'
+            ? { dur: 0.32 + Math.random() * 0.08, gain: 0.034, f0: 900, f1: 2300, whistle: 0.014, start: 420 }
+            : { dur: 0.62 + Math.random() * 0.18, gain: 0.055, f0: 620, f1: 2700, whistle: 0.03, start: 300 };
+    this.noiseHit({
+      time: t,
+      duration: cfg.dur,
+      gain: cfg.gain,
+      filter: 'bandpass',
+      freqStart: cfg.f0,
+      freqEnd: cfg.f1 + Math.random() * 400,
+      q: 3,
+      pan: p,
+      attack: variant === 'baby' || variant === 'mini' ? 0.03 : 0.06,
+      reverb: variant === 'missile' ? 0.3 : 0.18,
+    });
+    this.tone({
+      time: t,
+      duration: cfg.dur,
+      gain: cfg.whistle,
+      type: 'sine',
+      freqStart: cfg.start + Math.random() * 40,
+      freqEnd: 1320 + Math.random() * 260,
+      pan: p,
+      attack: 0.06,
+    });
+    if (variant === 'missile') {
+      // deep engine rumble under the whistle
+      this.noiseHit({
+        time: t,
+        duration: cfg.dur * 0.9,
+        gain: 0.13,
+        filter: 'lowpass',
+        freqStart: 440,
+        freqEnd: 130,
+        q: 0.7,
+        pan: p * 0.6,
+        attack: 0.03,
+        reverb: 0.25,
+        rate: 0.72,
+      });
+    }
+  }
+
+  /** Sharp firecracker snap (used for strings, pops and small bangs). */
+  playBang(pan = 0, level = 1) {
+    if (!this.ready()) return;
+    const now = performance.now();
+    if (now - this.lastBangAt < 24) return;
+    this.lastBangAt = now;
+    const t = this.ctx!.currentTime + 0.004;
+    const p = Math.max(-0.85, Math.min(0.85, pan));
+    const lvl = Math.max(0.3, Math.min(1.1, level));
+    this.noiseHit({
+      time: t,
+      duration: 0.12,
+      gain: 0.3 * lvl,
+      filter: 'bandpass',
+      freqStart: 3600 + Math.random() * 900,
+      freqEnd: 700,
+      q: 0.8,
+      pan: p,
+      attack: 0.002,
+      reverb: 0.22,
+    });
+    this.noiseHit({
+      time: t,
+      duration: 0.05,
+      gain: 0.2 * lvl,
+      filter: 'highpass',
+      freqStart: 4800,
+      freqEnd: 2600,
+      q: 0.5,
+      pan: p,
+      attack: 0.001,
+    });
+    this.tone({
+      time: t,
+      duration: 0.13,
+      gain: 0.24 * lvl,
+      type: 'triangle',
+      freqStart: 190 + Math.random() * 50,
+      freqEnd: 55,
+      pan: p * 0.5,
+      attack: 0.002,
+    });
+  }
+
+  /** Tiny spark crackle. */
+  playCrackle(pan = 0, level = 1) {
+    if (!this.ready()) return;
+    const t = this.ctx!.currentTime + 0.004;
+    this.noiseHit({
+      time: t,
+      duration: 0.035 + Math.random() * 0.03,
+      gain: 0.09 * level,
+      filter: 'highpass',
+      freqStart: 3000 + Math.random() * 2000,
+      freqEnd: 6000,
+      q: 0.6,
+      pan,
+      attack: 0.001,
+    });
+  }
+
+  /** Fizzing hiss + crackles for a sparkler fountain or Roman candle. */
+  playFountain(pan = 0, dur = 1.2) {
+    if (!this.ready()) return;
+    const t = this.ctx!.currentTime + 0.01;
+    const p = Math.max(-0.8, Math.min(0.8, pan));
+    this.noiseHit({
+      time: t,
+      duration: dur,
+      gain: 0.07,
+      filter: 'bandpass',
+      freqStart: 1800,
+      freqEnd: 5200,
+      q: 0.9,
+      pan: p,
+      attack: 0.04,
+      reverb: 0.25,
+      rate: 1.35,
+    });
+    this.noiseHit({
+      time: t,
+      duration: dur,
+      gain: 0.045,
+      filter: 'highpass',
+      freqStart: 4200,
+      freqEnd: 7000,
+      q: 0.6,
+      pan: p * -0.6,
+      attack: 0.05,
+      rate: 1.1,
+    });
+    const pops = Math.min(12, Math.max(4, Math.round(dur * 7)));
+    for (let i = 0; i < pops; i++) {
+      const when = t + 0.05 + Math.random() * Math.max(0.1, dur - 0.1);
+      this.noiseHit({
+        time: when,
+        duration: 0.03,
+        gain: 0.05 + Math.random() * 0.05,
+        filter: 'highpass',
+        freqStart: 2800 + Math.random() * 2400,
+        freqEnd: 6000,
+        q: 0.7,
+        pan: p + (Math.random() - 0.5) * 0.4,
+        attack: 0.001,
+      });
+    }
+  }
+
+  /** Rising, fluttering whirr for a spinning wheel firecracker. */
+  playWhir(pan = 0, dur = 1.25) {
+    if (!this.ready()) return;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + 0.01;
+    const p = Math.max(-0.8, Math.min(0.8, pan));
     this.noiseHit({
       time: t,
       duration: dur,
       gain: 0.055,
       filter: 'bandpass',
-      freqStart: 620 + Math.random() * 180,
-      freqEnd: 2700 + Math.random() * 500,
-      q: 3,
+      freqStart: 900,
+      freqEnd: 3600,
+      q: 2.2,
       pan: p,
-      attack: 0.06,
-      reverb: 0.18,
+      attack: 0.03,
+      reverb: 0.2,
+      rate: 1.2,
     });
-    this.tone({
-      time: t,
-      duration: dur,
-      gain: 0.03,
-      type: 'sine',
-      freqStart: 300 + Math.random() * 80,
-      freqEnd: 1320 + Math.random() * 260,
-      pan: p,
-      attack: 0.08,
-    });
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(420, t);
+    osc.frequency.exponentialRampToValueAtTime(980, t + dur * 0.55);
+    osc.frequency.exponentialRampToValueAtTime(540, t + dur);
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 28;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 38;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.05, t + 0.05);
+    g.gain.setValueAtTime(0.05, t + Math.max(0.08, dur - 0.18));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g);
+    const out = this.panner(p);
+    g.connect(out);
+    out.connect(this.sfxBus);
+    this.sendToReverb(out, 0.25);
+    osc.start(t);
+    lfo.start(t);
+    osc.stop(t + dur + 0.05);
+    lfo.stop(t + dur + 0.05);
+    for (let i = 0; i < 6; i++) {
+      const when = t + 0.1 + Math.random() * Math.max(0.1, dur - 0.2);
+      this.noiseHit({
+        time: when,
+        duration: 0.04,
+        gain: 0.05,
+        filter: 'highpass',
+        freqStart: 3000 + Math.random() * 2000,
+        freqEnd: 6200,
+        q: 0.6,
+        pan: p + (Math.random() - 0.5) * 0.5,
+        attack: 0.001,
+      });
+    }
+  }
+
+  // ───────────────────────────── horn / trumpet ─────────────────────────────
+
+  /**
+   * Start the non-stop celebration horn (long-press / click-and-hold). It is a
+   * brassy, slightly detuned D-major chord (D4 · F#4 · A4 · D5) through a
+   * resonant low-pass with vibrato, so it holds indefinitely until stopHorn().
+   */
+  startHorn(): boolean {
+    if (!this.ready()) return false;
+    if (this.horn) return true;
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+
+    // master level for this voice — swells in quickly, then holds
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.linearRampToValueAtTime(0.2, now + 0.055);
+    out.gain.linearRampToValueAtTime(0.235, now + 0.45);
+
+    // brass "blat": filter opens fast on the attack, then settles
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 0.9;
+    filter.frequency.setValueAtTime(520, now);
+    filter.frequency.exponentialRampToValueAtTime(2500, now + 0.08);
+    filter.frequency.exponentialRampToValueAtTime(1750, now + 0.55);
+
+    // nasal mid boost that gives the sawtooth stack its trumpet character
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'peaking';
+    formant.frequency.value = 1150;
+    formant.Q.value = 1.1;
+    formant.gain.value = 5;
+
+    filter.connect(formant);
+    formant.connect(out);
+
+    const pan = this.panner(0);
+    out.connect(pan);
+    pan.connect(this.sfxBus);
+    const send = this.sendToReverb(pan, 0.32);
+
+    // shared vibrato LFO (in cents)
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 5.6;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 6;
+    lfo.connect(lfoGain);
+
+    const notes: [number, number, OscillatorType][] = [
+      [293.66, 0.42, 'sawtooth'], // D4
+      [369.99, 0.3, 'sawtooth'], // F#4
+      [440.0, 0.3, 'sawtooth'], // A4
+      [587.33, 0.16, 'square'], // D5
+    ];
+    const oscs: OscillatorNode[] = [];
+    for (const [freq, level, type] of notes) {
+      for (const detune of [-7, 7]) {
+        const osc = ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.value = freq;
+        osc.detune.value = detune;
+        lfoGain.connect(osc.detune);
+        const g = ctx.createGain();
+        g.gain.value = level * 0.5;
+        osc.connect(g);
+        g.connect(filter);
+        osc.start(now);
+        oscs.push(osc);
+      }
+    }
+    lfo.start(now);
+    this.horn = { out, filter, formant, oscs, lfo, lfoGain, send, pan };
+    return true;
+  }
+
+  /** Stop the held horn with a short, natural release. */
+  stopHorn(fade = 0.14) {
+    const h = this.horn;
+    if (!h || !this.ctx) return;
+    this.horn = null;
+    const now = this.ctx.currentTime;
+    const g = h.out.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(Math.max(0.0001, g.value), now);
+    g.exponentialRampToValueAtTime(0.0001, now + fade);
+    const stopAt = now + fade + 0.06;
+    for (const o of h.oscs) {
+      try {
+        o.stop(stopAt);
+      } catch {
+        /* already stopped */
+      }
+    }
+    try {
+      h.lfo.stop(stopAt);
+    } catch {
+      /* already stopped */
+    }
+    window.setTimeout(
+      () => {
+        try {
+          h.out.disconnect();
+          h.filter.disconnect();
+          h.formant.disconnect();
+          h.lfoGain.disconnect();
+          h.send?.disconnect();
+          h.pan.disconnect();
+        } catch {
+          /* already disconnected */
+        }
+      },
+      (fade + 0.35) * 1000,
+    );
   }
 
   /** Layered explosion thump + airy blast + crackle. */

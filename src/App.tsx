@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
+import { MatchOrMiss } from './game/MatchOrMiss';
 import { Background } from './components/Background';
 import { CelebrationHero } from './components/CelebrationHero';
 import { ControlDock } from './components/ControlDock';
@@ -20,8 +21,20 @@ export default function App() {
   const phase = useExperience((s) => s.phase);
   const countdownRun = useExperience((s) => s.countdownRun);
   const letterOpen = useExperience((s) => s.letterOpen);
+  const gameOpen = useExperience((s) => s.gameOpen);
   const webglOk = useExperience((s) => s.webglOk);
   const reduced = useExperience((s) => s.reducedMotion);
+
+  const closeGame = useCallback(() => {
+    useExperience.getState().setGameOpen(false);
+  }, []);
+
+  const openGame = useCallback(() => {
+    const st = useExperience.getState();
+    if (st.phase === 'countdown' || st.gameOpen) return;
+    audio.playClick();
+    st.setGameOpen(true);
+  }, []);
 
   /* Keep the store in sync with OS reduced-motion + fullscreen changes. */
   useEffect(() => {
@@ -41,7 +54,7 @@ export default function App() {
     const onVis = () => {
       if (document.hidden) {
         void audio.setEnabled(false);
-      } else if (useExperience.getState().soundOn) {
+      } else if (useExperience.getState().soundOn && !useExperience.getState().gameOpen) {
         void audio.setEnabled(true);
       }
     };
@@ -49,7 +62,27 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
-  /* Keyboard shortcuts: R replay · L letter · M sound · F fullscreen. */
+  /* Hand the stage to the mini-game: its synth takes over while it is open. */
+  useEffect(() => {
+    if (gameOpen) {
+      void audio.setEnabled(false);
+    } else {
+      const st = useExperience.getState();
+      if (st.soundOn && !document.hidden) void audio.setEnabled(true);
+    }
+  }, [gameOpen]);
+
+  /* Lock page scroll behind the full-screen game overlay. */
+  useEffect(() => {
+    if (!gameOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [gameOpen]);
+
+  /* Keyboard shortcuts: R replay · L letter · M sound · F fullscreen · G game. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -57,7 +90,13 @@ export default function App() {
       if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
       const key = e.key.toLowerCase();
       const st = useExperience.getState();
-      if (key === 'm') {
+      if (st.gameOpen) return;
+      if (key === 'g') {
+        if (st.phase !== 'countdown') {
+          e.preventDefault();
+          openGame();
+        }
+      } else if (key === 'm') {
         e.preventDefault();
         toggleSound();
       } else if (key === 'f') {
@@ -78,7 +117,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [openGame]);
 
   /* Music energy follows the scene: full during the show, softer for the letter. */
   useEffect(() => {
@@ -124,6 +163,10 @@ export default function App() {
 
       <AnimatePresence>
         {phase === 'countdown' && <CountdownOverlay key={`countdown-${countdownRun}`} />}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {gameOpen && <MatchOrMiss key="match-or-miss" onClose={closeGame} />}
       </AnimatePresence>
 
       <Toast />
